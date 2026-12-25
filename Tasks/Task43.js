@@ -1,3 +1,4 @@
+
 import React, {useState, useEffect} from 'react';
 import {
   View,
@@ -8,6 +9,8 @@ import {
   Alert,
   TouchableOpacity,
   StyleSheet,
+  Modal,
+  ActivityIndicator,
 } from 'react-native';
 import {SafeAreaView} from 'react-native-safe-area-context';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -16,6 +19,10 @@ export default function Task43() {
   const [reading, setReading] = useState('');
   const [readings, setReadings] = useState([]);
   const [loaded, setLoaded] = useState(false);
+
+  const [loading, setLoading] = useState(false);
+  const [modalVisible, setModalVisible] = useState(false);
+  const [assessment, setAssessment] = useState(null);
 
   useEffect(() => {
     loadReadings();
@@ -52,7 +59,12 @@ export default function Task43() {
   function addReading() {
     const value = Number(reading);
 
-    if (reading.trim() === '' || !Number.isFinite(value) || value < 20 || value > 600) {
+    if (
+      reading.trim() === '' ||
+      !Number.isFinite(value) ||
+      value < 20 ||
+      value > 600
+    ) {
       Alert.alert('Invalid reading', 'Enter a number between 20 and 600');
       return;
     }
@@ -86,6 +98,45 @@ export default function Task43() {
     );
   }
 
+  async function getAssessment() {
+    if (readings.length === 0) {
+      Alert.alert('Error', 'Add readings first');
+      return;
+    }
+
+    setLoading(true);
+
+    try {
+      const values = readings.map(item => item.value);
+
+      const response = await fetch(
+        'http://10.0.2.2:5000/assess',
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            readings: values,
+          }),
+        },
+      );
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.error || 'Something went wrong');
+      }
+
+      setAssessment(data);
+      setModalVisible(true);
+    } catch (error) {
+      Alert.alert('Error', error.message);
+    } finally {
+      setLoading(false);
+    }
+  }
+
   function getColor(value) {
     if (value > 180) {
       return 'red';
@@ -108,6 +159,18 @@ export default function Task43() {
     }
 
     return 'Normal';
+  }
+
+  function getRiskColor(risk) {
+    if (risk === 'High') {
+      return 'red';
+    }
+
+    if (risk === 'Moderate') {
+      return 'orange';
+    }
+
+    return 'green';
   }
 
   const total = readings.length;
@@ -231,6 +294,22 @@ export default function Task43() {
               />
             </View>
 
+            <View style={styles.assessButton}>
+              <Button
+                title="Get AI Assessment"
+                onPress={getAssessment}
+                disabled={!loaded || loading || total === 0}
+              />
+            </View>
+
+            {loading && (
+              <ActivityIndicator
+                size="large"
+                color="#163b57"
+                style={styles.loader}
+              />
+            )}
+
             <Text style={styles.heading}>Readings History</Text>
           </View>
         }
@@ -263,6 +342,67 @@ export default function Task43() {
           </Text>
         }
       />
+
+      <Modal
+        visible={modalVisible}
+        transparent={true}
+        animationType="slide"
+        onRequestClose={() => setModalVisible(false)}>
+        <View style={styles.modalBackground}>
+          <View style={styles.modalBox}>
+            <Text style={styles.modalTitle}>AI Risk Assessment</Text>
+
+            {assessment && (
+              <>
+                <Text
+                  style={[
+                    styles.riskLevel,
+                    {backgroundColor: getRiskColor(assessment.risk_level)},
+                  ]}>
+                  {assessment.risk_level} Risk
+                </Text>
+
+                <Text style={styles.modalText}>
+                  Mean: {assessment.mean}
+                </Text>
+
+                <Text style={styles.modalText}>
+                  Standard Deviation: {assessment.standard_deviation}
+                </Text>
+
+                <Text style={styles.modalText}>
+                  High Readings: {assessment.high_percentage}%
+                </Text>
+
+                <Text style={styles.modalText}>
+                  Low Readings: {assessment.low_percentage}%
+                </Text>
+
+                <Text style={styles.modalHeading}>Explanation</Text>
+
+                <Text style={styles.modalText}>
+                  {assessment.explanation}
+                </Text>
+
+                <Text style={styles.modalHeading}>Recommendation</Text>
+
+                <Text style={styles.modalText}>
+                  {assessment.recommendation}
+                </Text>
+              </>
+            )}
+
+            <Text style={styles.disclaimer}>
+              This result is for educational purposes only and is not medical advice.
+            </Text>
+
+            <Button
+              title="Close"
+              onPress={() => setModalVisible(false)}
+            />
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -342,7 +482,13 @@ const styles = StyleSheet.create({
     fontSize: 14,
   },
   clearButton: {
-    marginBottom: 20,
+    marginBottom: 12,
+  },
+  assessButton: {
+    marginBottom: 15,
+  },
+  loader: {
+    marginVertical: 15,
   },
   card: {
     flexDirection: 'row',
@@ -385,5 +531,53 @@ const styles = StyleSheet.create({
     color: 'gray',
     textAlign: 'center',
     marginVertical: 15,
+  },
+  modalBackground: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.5)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 20,
+  },
+  modalBox: {
+    width: '100%',
+    backgroundColor: 'white',
+    borderRadius: 15,
+    padding: 20,
+    maxHeight: '90%',
+  },
+  modalTitle: {
+    fontSize: 23,
+    fontWeight: 'bold',
+    color: '#163b57',
+    textAlign: 'center',
+    marginBottom: 20,
+  },
+  riskLevel: {
+    color: 'white',
+    fontSize: 20,
+    fontWeight: 'bold',
+    textAlign: 'center',
+    padding: 12,
+    borderRadius: 8,
+    marginBottom: 15,
+  },
+  modalText: {
+    fontSize: 15,
+    color: 'black',
+    marginBottom: 12,
+  },
+  modalHeading: {
+    fontSize: 17,
+    fontWeight: 'bold',
+    color: '#163b57',
+    marginTop: 10,
+    marginBottom: 5,
+  },
+  disclaimer: {
+    fontSize: 12,
+    color: 'gray',
+    marginVertical: 15,
+    textAlign: 'center',
   },
 });
